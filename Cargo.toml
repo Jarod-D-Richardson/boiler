@@ -1,0 +1,27 @@
+[package]
+name = "boiler"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+embedded-hal = { version = "1.0.0", features = ["defmt-03"] }
+
+[dev-dependencies]
+defmt-rtt = "1.1.0"
+panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = {version = "0.7.5", features = ["device"] }
+
+[dev-dependencies.stm32f1]
+version = "0.16.0"
+features = ["stm32f103", "rt"]
+
+[[example]]
+name="blinky"
+
+
+[lib]
+harness = false
+
+
+
