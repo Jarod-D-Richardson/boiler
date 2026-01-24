@@ -7,6 +7,12 @@ pub mod rcc;
 pub mod hal;
 
 
+pub mod prelude {
+
+}
+
+
+
 
 
 
