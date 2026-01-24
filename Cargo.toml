@@ -6,6 +6,12 @@ edition = "2024"
 [dependencies]
 embedded-hal = { version = "1.0.0", features = ["defmt-03"] }
 
+[dependencies.stm32f1]
+version = "0.16.0"
+features = ["stm32f103", "rt"]
+optional = true
+
+
 [dev-dependencies]
 defmt-rtt = "1.1.0"
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
@@ -17,11 +23,19 @@ cortex-m-semihosting = "0.5.0"
 version = "0.16.0"
 features = ["stm32f103", "rt"]
 
+[features]
+default = ["stm32f103"]
+stm32f103 = ["stm32f1/stm32f103"]
+
+
+
+
 [[example]]
 name="blinky"
 
 [[example]]
 name="adc"
+required-features = ["stm32f103"]
 
 [lib]
 harness = false

@@ -31,7 +31,7 @@ fn main() -> ! {
         .mode1()
         .output()
     );
-    // gpioa.bsrr().write(|w| w.bs0().set_bit());
+
     gpioa.odr().write(|w| w.odr0().set_bit());
     let mut is_high = true;
 
