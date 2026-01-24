@@ -37,6 +37,10 @@ name="blinky"
 name="adc"
 required-features = ["stm32f103"]
 
+[[example]]
+name="joystick_servo"
+required-features = ["stm32f103"]
+
 [lib]
 harness = false
 
