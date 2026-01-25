@@ -14,5 +14,5 @@ rustflags = [
 [build]
 target = "thumbv7m-none-eabi"
 
-
-
+[env]
+CARGO_CFG_FEATURE = "stm32f103"

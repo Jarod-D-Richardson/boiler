@@ -1,4 +1,4 @@
-target remote :3333
+target extended-remote :3333
 monitor arm semihosting enable
 set print asm-demangle on
 set print pretty on
