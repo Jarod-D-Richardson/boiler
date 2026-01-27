@@ -106,7 +106,7 @@ fn main() -> ! {
     });
 
     // TODO: SAFETY for all this
-    let periph_ptr = tim2.ccr2().as_ptr() as u32;
+    let periph_ptr = tim2.ccr4().as_ptr() as u32;
 
     let mem_ptr = unsafe { MESSAGE_BUFFER.as_ptr() as u32 };
 
