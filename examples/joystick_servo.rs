@@ -2,8 +2,6 @@
 #![no_main]
 #![allow(unused)]
 
-use core::time::Duration;
-
 use defmt_rtt as _;
 use panic_probe as _;
 
@@ -50,6 +48,13 @@ fn main() -> ! {
 
     // wait for it
     while rcc.cr().read().hserdy().is_not_ready() {}
+
+    // switch to it
+    rcc.cfgr().modify(|_, w| w.sw().hse());
+
+    // make sure it is being used
+    while !rcc.cfgr().read().sws().is_hse() {}
+
 
     // cortex_m_semihosting::hprintln!("Hi");
 
