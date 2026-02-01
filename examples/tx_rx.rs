@@ -19,9 +19,36 @@ const LOW: u8 = 0;
 // make static memory buffer for bit switching
 static mut MESSAGE_OUT_BUFFER: [u8; 1024] = [0; 1024];
 // static mut MESSAGE_IN_BUFFER: [u8; 256] = [0; 256];
-static mut MESSAGE_IN_BUFFER: [u16; 1024] = [0; 1024];
+static mut MESSAGE_IN_BUFFER: [u16; 256] = [0; 256];
+static mut TIMES_BUFFER: [u16; 1024] = [0; 1024];
 static mut RISING_IN_BUFFER: [u16; 64] = [0; 64];
 static mut FALLING_IN_BUFFER: [u16; 64] = [0; 64];
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HalfBit {
+    High,
+    Low,
+}
+use HalfBit::*;
+
+const PACKET_START_BYTE: [HalfBit; 16] = [
+    // 0xB
+    Low, High, // 1
+    High, Low, // 0
+    Low, High, // 1
+    Low, High, // 1
+    // 0xE
+    Low, High, // 1
+    Low, High, // 1
+    Low, High, // 1
+    High, Low, // 0
+];
+
+
+static mut HALF_BIT_STATES: [HalfBit; 16] = [HalfBit::Low; 16];
+static mut HALF_BIT_INDEX: usize = 0;
+
 
 #[interrupt]
 fn DMA1_CHANNEL2() {
@@ -34,6 +61,31 @@ fn DMA1_CHANNEL2() {
     // panic!("TRANSFER DUN :^)")
 }
 
+#[derive(Debug, Clone, Copy)]
+enum PacketState {
+    Waiting(u8),
+    Syncing,
+    Decoding,
+    Dun,
+}
+
+const LONG: u16 = 1000;
+const SHORT: u16 = 500;
+const RANGE: u16 = 100;
+
+fn is_valid_long(val: u16) -> bool {
+    val > LONG - RANGE && val < LONG + RANGE
+}
+
+fn is_valid_short(val: u16) -> bool {
+    val > SHORT - RANGE && val < SHORT + RANGE
+}
+
+static mut STATE: PacketState = PacketState::Waiting(0);
+static mut PREV_R: u16 = 0;
+static mut PREV_F: u16 = 0;
+
+
 #[interrupt]
 fn DMA1_CHANNEL1() {
     let dma1 = unsafe { pac::DMA1::steal() };
@@ -41,12 +93,14 @@ fn DMA1_CHANNEL1() {
     static mut INDEX: usize = 0;
     let mut index = unsafe { &mut INDEX };
 
-    // static mut RAN_ONCE: bool = false;
-    // static mut RISING_FIRST: bool = false;
+    let mut state = unsafe { &mut STATE };
 
+    let mut times_buf = unsafe { &mut TIMES_BUFFER };
     let mut falling_times = unsafe { FALLING_IN_BUFFER.as_mut_slice() };
     let mut rising_times = unsafe { RISING_IN_BUFFER.as_mut_slice() };
     let mut message_buf = unsafe { MESSAGE_IN_BUFFER.as_mut_slice() };
+    let mut half_bits_buf = unsafe { HALF_BIT_STATES.as_mut_slice() };
+    let mut index_hb = unsafe { &mut HALF_BIT_INDEX };
 
     let (tr_buf, tf_buf) = if dma1.isr().read().htif1().bit_is_set() {
         // clear flag
@@ -59,126 +113,106 @@ fn DMA1_CHANNEL1() {
         panic!("OOF");
     };
 
-    for i in 0..32 {
-        let tr = tr_buf[i]; // time rising
-        let tf = tf_buf[i]; // time falling
-        let t_diff = tr.wrapping_sub(tf).min(tf.wrapping_sub(tr));
+    let mut prev_r = unsafe { PREV_R };
+    let mut prev_f = unsafe { PREV_F };
 
-        message_buf[*index] = t_diff;
-        *index += 1;
-    }
-
-    // if *index == 1024 {
-    // let data_range = 256;
-    let data_range = 128;
-
-    if *index == data_range {
-        let mut in_short_tot = 0;
-        let mut in_short_cnt = 0;
-        let mut in_short = 0;
-        let mut out_short = 0;
-        let mut high_short = 0;
-        let mut low_short = 0;
-
-        let mut in_long_tot = 0;
-        let mut in_long_cnt = 0;
-        let mut in_long = 0;
-        let mut out_long = 0;
-        let mut high_long = 0;
-        let mut low_long = 0;
-
-        let drift = 22;
-        let long = 1000 + drift;
-        let short = 500 + drift;
-        let range = 100;
-
-        let mut log_value = |i, val| {
-            if val < short - range {
-                out_short += 1;
-                low_short += 1;
-                hprintln!("OUT SHORT:\t\t{}, {}", i, val);
-            } else if val > long + range {
-                out_long += 1;
-                high_long += 1;
-                hprintln!("OUT LONG:\t\t{}, {}", i, val);
-            } else if val > short + range && val < long - range {
-                if val - short < long - val {
-                    out_short += 1;
-                    high_short += 1;
-                    hprintln!("OUT SHORT:\t\t{}, {}", i, val);
+    for (i, (r, f)) in tr_buf.iter().zip(tf_buf.iter()).enumerate() {
+        match &mut state {
+            PacketState::Waiting(long_cnt) => {
+                if i == 0 {
+                    continue;
+                }
+                let r_second = r > f;
+                let (t0, t1) = if r_second {
+                    let t0 = f.wrapping_sub(tr_buf[i - 1]);
+                    let t1 = r.wrapping_sub(*f);
+                    (t0, t1)
                 } else {
-                    out_long += 1;
-                    low_long += 1;
-                    hprintln!("OUT LONG:\t\t{}, {}", i, val);
+                    let t0 = r.wrapping_sub(tf_buf[i - 1]);
+                    let t1 = f.wrapping_sub(*r);
+                    (t0, t1)
+                };
+
+                if is_valid_long(t0) && is_valid_long(t1) {
+                    *long_cnt += 2;
+                    if *long_cnt >= 64 {
+                        if r_second {
+                            half_bits_buf[0] = High;
+                            half_bits_buf[1] = Low;
+                            half_bits_buf[2] = Low;
+                            half_bits_buf[3] = High;
+                        } else {
+                            half_bits_buf[0] = Low;
+                            half_bits_buf[1] = High;
+                            half_bits_buf[2] = High;
+                            half_bits_buf[3] = Low;
+                        }
+                        prev_r = *r;
+                        prev_f = *f;
+                        *index_hb = 4;
+                        *state = PacketState::Syncing;
+                    }
+                } else {
+                    *long_cnt = 0;
                 }
-            } else if val < short + range * 2 {
-                in_short += 1;
-                in_short_tot += val as u32;
-                in_short_cnt += 1;
-            } else {
-                in_long += 1;
-                in_long_tot += val as u32;
-                in_long_cnt += 1;
             }
-        };
+            PacketState::Syncing => {
 
-        let mut tot = 0;
-        let mut cnt = 0;
+                let r_second = r > f;
+                let (t0, t1, l0, l1) = if r_second {
+                    let t0 = f.wrapping_sub(prev_r);
+                    let t1 = r.wrapping_sub(*f);
+                    prev_r = *r;
+                    (t0, t1, Low, High)
+                } else {
+                    let t0 = r.wrapping_sub(prev_f);
+                    let t1 = f.wrapping_sub(*r);
+                    prev_f = *f;
+                    (t0, t1, High, Low)
+                };
 
-        for (i, v) in message_buf.iter().enumerate() {
-            if i == data_range {
-                break;
-            }
-            tot += *v as u32;
-            cnt +=1;
-            log_value(i, *v);
-        }
-        hprintln!("AVERAGE: {}", tot / cnt);
-
-        hprintln!(
-            "\t===  STATS  ===\nIn:\t\t{}\nOut:\t\t{}\n",
-            in_short + in_long,
-            out_short + out_long,
-        );
-
-        hprintln!("\t===  STATS  ===");
-        hprintln!(
-            "LONG\tavg: {}\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
-            in_long_tot / in_long_cnt,
-            in_long,
-            out_long,
-            high_long,
-            low_long
-        );
-        hprintln!(
-            "SHORT\tavg: {}\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
-            in_short_tot / in_short_cnt,
-            in_short,
-            out_short,
-            high_short,
-            low_short
-        );
-
-        if false {
-        // if true {
-            for (i, v) in message_buf.iter().enumerate() {
-                if i == data_range {
-                    break;
+                if is_valid_short(t0) {
+                    half_bits_buf[*index_hb] = l0;
+                    *index_hb = (*index_hb + 1) % 16;
+                } else if is_valid_long(t0) {
+                    half_bits_buf[*index_hb] = l1;
+                    half_bits_buf[*index_hb + 1] = l0;
+                    *index_hb = (*index_hb + 2) % 16;
+                } else {
+                    panic!("INVALID WHILE SYNCING: {}", t0);
                 }
-                hprint!("({}: {}),\t", i, *v);
-                // if (i + 1) % 6 == 0 {
-                //     hprint!("\n");
-                // }
+
+                if is_valid_short(t1) {
+                    half_bits_buf[*index_hb] = l1;
+                    *index_hb = (*index_hb + 1) % 16;
+                } else if is_valid_long(t1) {
+                    half_bits_buf[*index_hb] = l1;
+                    half_bits_buf[*index_hb + 1] = l0;
+                    *index_hb = (*index_hb + 2) % 16;
+                } else {
+                    panic!("INVALID WHILE SYNCING: {}", t1);
+                }
+
+                let mut temp = [Low; 16];
+                for j in 0..16 {
+                    let temp_i = (*index_hb + i) % 16;
+                    temp[j] = half_bits_buf[temp_i];
+                }
+
+                if temp == PACKET_START_BYTE {
+                    panic!("FOUND THE BEEF");
+
+                }
+            }
+            PacketState::Decoding => {}
+            PacketState::Dun => {}
+        }
+        if i == 31 {
+            unsafe {
+                PREV_R = *r;
+                PREV_F = *f;
             }
         }
-
-
-        // hprintln!("\t===  BINS  ===");
-        // for (i, bin) in bins.iter().enumerate() {
-        //     hprintln!("bin:\t{}\tcnt:\t{}", i, *bin);
-        // }
-
-        panic!("DUN");
     }
 }
 
@@ -276,27 +310,23 @@ fn main() -> ! {
 
     let mut buffer = unsafe { MESSAGE_OUT_BUFFER.as_mut_slice() };
 
-    // let message = [
-    //     0xAA, // start of sync
-    //     0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-    //     0xAA, 0xAA, 0xAA, 0xAA, 0xBE, // 0xBEEF -> start of data
-    //     0xEF,
-    //     // 0x01,
-    //     // 0x23,
-    //     // 0x45,
-    //     // 0x67,
-    //     // 0x89,
-    //     0xAB, 0xCD, 0xEF, 0xFE, // 0xFEEB -> end of data
-    //     0xEB,
-    // ];
+    let message = [
+        0xAA, // start of sync
+        0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+        0xAA, 0xAA, 0xAA, 0xAA, // end of sync
+        0xBE, 0xEF, // 0xBEEF -> start of data
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, // message bytes
+        0xFE, 0xEB, // 0xFEEB -> end of data
+        // more bits so we dont have to timeout yet
+        0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+    ];
 
     // let message = [0xAA; 63];
     // let message = [0x99; 63];
     // let message = [0x55; 63];
-    let message = [0x66; 63];
+    // let message = [0x66; 63];
     // let message = [0xFF; 63];
     // let message = [0xFF; 63];
-
 
     let n_transfers = load_buffer(&message, buffer);
 
@@ -428,7 +458,11 @@ fn load_buffer(message: &[u8], buffer: &mut [u8]) -> u16 {
 
     if needed_buffer_size > buffer.len() {
         // TODO: dont panic
-        panic!("Buffer too small :'(, need: {}, have: {}", needed_buffer_size, buffer.len());
+        panic!(
+            "Buffer too small :'(, need: {}, have: {}",
+            needed_buffer_size,
+            buffer.len()
+        );
     }
 
     let mut index = 0;
