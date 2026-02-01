@@ -68,7 +68,11 @@ fn DMA1_CHANNEL1() {
         *index += 1;
     }
 
-    if *index == 1024 {
+    // if *index == 1024 {
+    // let data_range = 256;
+    let data_range = 128;
+
+    if *index == data_range {
         let mut in_short = 0;
         let mut out_short = 0;
         let mut high_short = 0;
@@ -79,14 +83,11 @@ fn DMA1_CHANNEL1() {
         let mut high_long = 0;
         let mut low_long = 0;
 
-        // let mut bin_num = 0;
-        // let mut bins = [0; 8];
+        let long = 1000;
+        let short = 500;
+        let range = 100;
 
         let mut log_value = |val| {
-            let long = 1000;
-            let short = 500;
-            let range = 100;
-
             if val < short - range {
                 out_short += 1;
                 low_short += 1;
@@ -108,9 +109,18 @@ fn DMA1_CHANNEL1() {
             }
         };
 
+        let mut tot = 0;
+        let mut cnt = 0;
+
         for (i, v) in message_buf.iter().enumerate() {
-            log_value(*v)
+            if i == data_range {
+                break;
+            }
+            tot += *v as u32;
+            cnt +=1;
+            log_value(*v);
         }
+        hprintln!("AVERAGE: {}", tot / cnt);
 
         hprintln!(
             "\t===  STATS  ===\nIn:\t\t{}\nOut:\t\t{}\n",
@@ -120,19 +130,33 @@ fn DMA1_CHANNEL1() {
 
         hprintln!("\t===  STATS  ===");
         hprintln!(
-            "LONG\tin: {}\tout: {}\thigh: {}\tlow: {}",
+            "LONG\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
             in_long,
             out_long,
             high_long,
             low_long
         );
         hprintln!(
-            "SHORT\tin: {}\tout: {}\thigh: {}\tlow: {}",
+            "SHORT\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
             in_short,
             out_short,
             high_short,
             low_short
         );
+
+        // if false {
+        if true {
+            for (i, v) in message_buf.iter().enumerate() {
+                if i == data_range {
+                    break;
+                }
+                hprint!("({}: {}),\t", i, *v);
+                // if (i + 1) % 6 == 0 {
+                //     hprint!("\n");
+                // }
+            }
+        }
+
 
         // hprintln!("\t===  BINS  ===");
         // for (i, bin) in bins.iter().enumerate() {
@@ -197,7 +221,7 @@ fn main() -> ! {
 
     // 8 MHz -> 2kHz (1kHz bit rate)
     tim2.psc().write(|w| w.psc().set(19));
-    tim2.arr().write(|w| w.arr().set(199));
+    tim2.arr().write(|w| w.arr().set(ARR as u16));
 
     // enable CH4
     tim2.ccer().write(|w| w.cc4e().set_bit());
@@ -237,21 +261,28 @@ fn main() -> ! {
 
     let mut buffer = unsafe { MESSAGE_OUT_BUFFER.as_mut_slice() };
 
-    let message = [
-        0xAA, // start of sync
-        0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-        0xAA, 0xAA, 0xAA, 0xAA, 0xBE, // 0xBEEF -> start of data
-        0xEF,
-        // 0x01,
-        // 0x23,
-        // 0x45,
-        // 0x67,
-        // 0x89,
-        0xAB, 0xCD, 0xEF, 0xFE, // 0xFEEB -> end of data
-        0xEB,
-    ];
+    // let message = [
+    //     0xAA, // start of sync
+    //     0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+    //     0xAA, 0xAA, 0xAA, 0xAA, 0xBE, // 0xBEEF -> start of data
+    //     0xEF,
+    //     // 0x01,
+    //     // 0x23,
+    //     // 0x45,
+    //     // 0x67,
+    //     // 0x89,
+    //     0xAB, 0xCD, 0xEF, 0xFE, // 0xFEEB -> end of data
+    //     0xEB,
+    // ];
+
+    // let message = [0xAA; 63];
+    // let message = [0x99; 63];
+    // let message = [0x55; 63];
+    let message = [0x66; 63];
 
     let n_transfers = load_buffer(&message, buffer);
+
+    hprintln!("\nSENDING: {}\n\n\n", n_transfers);
 
     dma1.ch2().ndtr().write(|w| w.ndt().set(n_transfers));
 
@@ -352,9 +383,14 @@ fn main() -> ! {
     dma1.ch2().cr().modify(|_, w| w.en().set_bit());
     dma1.ch4().cr().modify(|_, w| w.en().set_bit());
 
-    tim2.cr1().modify(|_, w| w.cen().set_bit());
     tim4.cr1().modify(|_, w| w.cen().set_bit());
 
+    // for _ in 0..200 {
+    //     cortex_m::asm::nop();
+    // }
+    // hprintln!("SENDIN");
+
+    tim2.cr1().modify(|_, w| w.cen().set_bit());
     loop {
         cortex_m::asm::wfi();
     }
@@ -374,7 +410,7 @@ fn load_buffer(message: &[u8], buffer: &mut [u8]) -> u16 {
 
     if needed_buffer_size > buffer.len() {
         // TODO: dont panic
-        panic!("Buffer too small :'(")
+        panic!("Buffer too small :'(, need: {}, have: {}", needed_buffer_size, buffer.len());
     }
 
     let mut index = 0;
