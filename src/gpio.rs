@@ -27,6 +27,19 @@ mod gpioa {
 }
 
 
+struct Foo<A, B, C> {
+    a: A,
+    b: B,
+    c: C,
+}
+
+impl<A, B, C> Foo<A, B, C> {
+}
+
+
+impl<A, B, C> Foo<A, B, C> {}
+
+
 
 
 

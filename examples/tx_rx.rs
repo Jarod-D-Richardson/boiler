@@ -73,39 +73,52 @@ fn DMA1_CHANNEL1() {
     let data_range = 128;
 
     if *index == data_range {
+        let mut in_short_tot = 0;
+        let mut in_short_cnt = 0;
         let mut in_short = 0;
         let mut out_short = 0;
         let mut high_short = 0;
         let mut low_short = 0;
 
+        let mut in_long_tot = 0;
+        let mut in_long_cnt = 0;
         let mut in_long = 0;
         let mut out_long = 0;
         let mut high_long = 0;
         let mut low_long = 0;
 
-        let long = 1000;
-        let short = 500;
+        let drift = 22;
+        let long = 1000 + drift;
+        let short = 500 + drift;
         let range = 100;
 
-        let mut log_value = |val| {
+        let mut log_value = |i, val| {
             if val < short - range {
                 out_short += 1;
                 low_short += 1;
+                hprintln!("OUT SHORT:\t\t{}, {}", i, val);
             } else if val > long + range {
                 out_long += 1;
                 high_long += 1;
+                hprintln!("OUT LONG:\t\t{}, {}", i, val);
             } else if val > short + range && val < long - range {
                 if val - short < long - val {
                     out_short += 1;
                     high_short += 1;
+                    hprintln!("OUT SHORT:\t\t{}, {}", i, val);
                 } else {
                     out_long += 1;
                     low_long += 1;
+                    hprintln!("OUT LONG:\t\t{}, {}", i, val);
                 }
             } else if val < short + range * 2 {
                 in_short += 1;
+                in_short_tot += val as u32;
+                in_short_cnt += 1;
             } else {
                 in_long += 1;
+                in_long_tot += val as u32;
+                in_long_cnt += 1;
             }
         };
 
@@ -118,7 +131,7 @@ fn DMA1_CHANNEL1() {
             }
             tot += *v as u32;
             cnt +=1;
-            log_value(*v);
+            log_value(i, *v);
         }
         hprintln!("AVERAGE: {}", tot / cnt);
 
@@ -130,22 +143,24 @@ fn DMA1_CHANNEL1() {
 
         hprintln!("\t===  STATS  ===");
         hprintln!(
-            "LONG\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
+            "LONG\tavg: {}\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
+            in_long_tot / in_long_cnt,
             in_long,
             out_long,
             high_long,
             low_long
         );
         hprintln!(
-            "SHORT\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
+            "SHORT\tavg: {}\tin: {}\t\tout: {}\thigh: {}\tlow: {}",
+            in_short_tot / in_short_cnt,
             in_short,
             out_short,
             high_short,
             low_short
         );
 
-        // if false {
-        if true {
+        if false {
+        // if true {
             for (i, v) in message_buf.iter().enumerate() {
                 if i == data_range {
                     break;
@@ -279,6 +294,9 @@ fn main() -> ! {
     // let message = [0x99; 63];
     // let message = [0x55; 63];
     let message = [0x66; 63];
+    // let message = [0xFF; 63];
+    // let message = [0xFF; 63];
+
 
     let n_transfers = load_buffer(&message, buffer);
 
