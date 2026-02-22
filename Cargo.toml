@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 embedded-hal = { version = "1.0.0", features = ["defmt-03"] }
+fugit = { version = "0.3.9" }
+cortex-m-semihosting = "0.5.0"
 
 [dependencies.stm32f1]
 version = "0.16.0"
@@ -18,7 +20,7 @@ panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 panic-semihosting = { version = "0.6.0" }
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = {version = "0.7.5", features = ["device"] }
-cortex-m-semihosting = "0.5.0"
+# cortex-m-semihosting = "0.5.0"
 
 [dev-dependencies.stm32f1]
 version = "0.16.0"
@@ -44,6 +46,10 @@ required-features = ["stm32f103"]
 
 [[example]]
 name="tx_rx"
+required-features = ["stm32f103"]
+
+[[example]]
+name="hal_tx_rx"
 required-features = ["stm32f103"]
 
 [lib]

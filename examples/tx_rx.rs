@@ -21,8 +21,10 @@ static mut MESSAGE_OUT_BUFFER: [u8; 1024] = [0; 1024];
 // static mut MESSAGE_IN_BUFFER: [u8; 256] = [0; 256];
 static mut MESSAGE_IN_BUFFER: [u16; 256] = [0; 256];
 static mut TIMES_BUFFER: [u16; 1024] = [0; 1024];
-static mut RISING_IN_BUFFER: [u16; 64] = [0; 64];
-static mut FALLING_IN_BUFFER: [u16; 64] = [0; 64];
+
+const BUFFER_SIZE: usize = 256;
+static mut RISING_IN_BUFFER: [u16; BUFFER_SIZE] = [0; BUFFER_SIZE];
+static mut FALLING_IN_BUFFER: [u16; BUFFER_SIZE] = [0; BUFFER_SIZE];
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +88,9 @@ static mut PREV_R: u16 = 0;
 static mut PREV_F: u16 = 0;
 
 
+
+
+
 #[interrupt]
 fn DMA1_CHANNEL1() {
     let dma1 = unsafe { pac::DMA1::steal() };
@@ -105,10 +110,10 @@ fn DMA1_CHANNEL1() {
     let (tr_buf, tf_buf) = if dma1.isr().read().htif1().bit_is_set() {
         // clear flag
         dma1.ifcr().write(|w| w.chtif1().clear());
-        (&rising_times[0..32], &falling_times[0..32])
+        (&rising_times[0..BUFFER_SIZE/2], &falling_times[0..BUFFER_SIZE/2])
     } else if dma1.isr().read().tcif1().bit_is_set() {
         dma1.ifcr().write(|w| w.ctcif1().clear());
-        (&rising_times[32..64], &falling_times[32..64])
+        (&rising_times[BUFFER_SIZE/2..], &falling_times[BUFFER_SIZE/2..])
     } else {
         panic!("OOF");
     };
@@ -117,6 +122,7 @@ fn DMA1_CHANNEL1() {
     let mut prev_f = unsafe { PREV_F };
 
     for (i, (r, f)) in tr_buf.iter().zip(tf_buf.iter()).enumerate() {
+        *index += 1;
         match &mut state {
             PacketState::Waiting(long_cnt) => {
                 if i == 0 {
@@ -157,7 +163,6 @@ fn DMA1_CHANNEL1() {
                 }
             }
             PacketState::Syncing => {
-
                 let r_second = r > f;
                 let (t0, t1, l0, l1) = if r_second {
                     let t0 = f.wrapping_sub(prev_r);
@@ -179,6 +184,7 @@ fn DMA1_CHANNEL1() {
                     half_bits_buf[*index_hb + 1] = l0;
                     *index_hb = (*index_hb + 2) % 16;
                 } else {
+                    hprintln!("INDEX: {}", *index);
                     panic!("INVALID WHILE SYNCING: {}", t0);
                 }
 
@@ -190,6 +196,7 @@ fn DMA1_CHANNEL1() {
                     half_bits_buf[*index_hb + 1] = l0;
                     *index_hb = (*index_hb + 2) % 16;
                 } else {
+                    hprintln!("INDEX: {}", *index);
                     panic!("INVALID WHILE SYNCING: {}", t1);
                 }
 
@@ -213,6 +220,9 @@ fn DMA1_CHANNEL1() {
                 PREV_F = *f;
             }
         }
+        // if *index > 256 {
+        //     hprintln!("SDFSDFSDFSD");
+        // }
     }
 }
 
@@ -393,7 +403,7 @@ fn main() -> ! {
         .par()
         .write(|w| unsafe { w.pa().bits(periph_ptr) });
     dma1.ch1().mar().write(|w| unsafe { w.ma().bits(mem_ptr) });
-    dma1.ch1().ndtr().write(|w| w.ndt().set(64));
+    dma1.ch1().ndtr().write(|w| w.ndt().set(BUFFER_SIZE as u16));
 
     // ch4 dma to falling buffer
     dma1.ch4().cr().write(|w| {
@@ -416,7 +426,7 @@ fn main() -> ! {
         .par()
         .write(|w| unsafe { w.pa().bits(periph_ptr) });
     dma1.ch4().mar().write(|w| unsafe { w.ma().bits(mem_ptr) });
-    dma1.ch4().ndtr().write(|w| w.ndt().set(64));
+    dma1.ch4().ndtr().write(|w| w.ndt().set(BUFFER_SIZE as u16));
 
     // enable channels and set polarity
     tim4.ccer()
@@ -433,9 +443,10 @@ fn main() -> ! {
 
     tim4.cr1().modify(|_, w| w.cen().set_bit());
 
-    // for _ in 0..200 {
-    //     cortex_m::asm::nop();
-    // }
+
+    for _ in 0..1_000 {
+        cortex_m::asm::nop();
+    }
     // hprintln!("SENDIN");
 
     tim2.cr1().modify(|_, w| w.cen().set_bit());
@@ -469,7 +480,7 @@ fn load_buffer(message: &[u8], buffer: &mut [u8]) -> u16 {
     // each byte
     for byte in message {
         // each bit
-        for i in 0..8 {
+        for i in (0..8).rev() {
             let bit = (byte >> i) & 0x01;
             if bit == 0 {
                 // high to low => 0

@@ -32,6 +32,7 @@ dependencies = [
  "cortex-m-semihosting",
  "defmt-rtt",
  "embedded-hal 1.0.0",
+ "fugit",
  "panic-probe",
  "panic-semihosting",
  "stm32f1",
@@ -154,6 +155,21 @@ checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
 dependencies = [
  "defmt 0.3.100",
 ]
+
+[[package]]
+name = "fugit"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e639847d312d9a82d2e75b0edcc1e934efcc64e6cb7aa94f0b1fbec0bc231d6"
+dependencies = [
+ "gcd",
+]
+
+[[package]]
+name = "gcd"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d758ba1b47b00caf47f24925c0074ecb20d6dfcffe7f6d53395c0465674841a"
 
 [[package]]
 name = "nb"
