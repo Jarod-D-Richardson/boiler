@@ -362,7 +362,7 @@ pub mod rcc {
 
         use pac::{TIM2, TIM4};
 
-        // TODO: Macro for this
+        // TODO: Macro for this for all other timers
         impl PeriphFreq<TIM2> for Rcc {
             fn freq(&self) -> Hertz {
                 self.clocks.apb1_tims()
@@ -623,4 +623,118 @@ pub mod adc {
             todo!()
         }
     }
+}
+
+mod tims {
+    use super::*;
+
+    #[repr(u8)]
+    enum Mode {
+        Frozen,
+        ActiveMatch,
+        InactiveMatch,
+        Toggle,
+        ForceInactive,
+        ForceActive,
+        Pwm1,
+        Pwm2,
+    }
+
+    struct Output {
+        mode: Mode,
+        fast_enable: bool,
+        preload_enable: bool,
+        clear_enable: bool,
+    }
+
+    #[repr(u8)]
+    pub enum InputPrescaler {
+        None,
+        TwoEvents,
+        FourEvents,
+        EightEvents,
+    }
+
+    #[repr(u8)]
+    pub enum InputFilter {
+        NoFilter = 0,
+        FckIntN2 = 1,
+        FckIntN4 = 2,
+        FckIntN8 = 3,
+        FdtsDiv2N6 = 4,
+        FdtsDiv2N8 = 5,
+        FdtsDiv4N6 = 6,
+        FdtsDiv4N8 = 7,
+        FdtsDiv8N6 = 8,
+        FdtsDiv8N8 = 9,
+        FdtsDiv16N5 = 10,
+        FdtsDiv16N6 = 11,
+        FdtsDiv16N8 = 12,
+        FdtsDiv32N5 = 13,
+        FdtsDiv32N6 = 14,
+        FdtsDiv32N8 = 15,
+    }
+
+
+    struct Input {
+        prescaler: InputPrescaler,
+        filter: InputFilter,
+    }
+
+    enum InputPin {
+        TI1,
+        TI2,
+        TRC,
+    }
+
+    enum Selection {
+        Output(Output),
+        Input(Input, InputPin),
+    }
+
+    struct Config {
+        selection: Selection,
+        polarity: bool,
+    }
+
+
+    mod tim2 {
+        use crate::{hal::pac::TIM2, prelude::*, rcc::Enable, timer};
+        use super::*;
+
+        impl Enable for TIM2 {
+            type Rcc = Rcc;
+
+            fn enable(rcc: &mut Self::Rcc) {
+                rcc.apb1enr().modify(|_, w| w.tim2en().set_bit());
+            }
+        }
+
+        impl timer::Instance for TIM2 {
+            type ARR = u16;
+            type PSC = u16;
+
+            fn set_arr(&self, arr: Self::ARR) {
+                self.arr().write(|w| w.arr().set(arr));
+            }
+
+            fn set_psc(&self, psc: Self::PSC) {
+                self.psc().write(|w| w.psc().set(psc));
+            }
+        }
+
+
+        impl timer::ChannelConfig for TIM2 {
+            const CHANNELS: u8 = 4;
+            type Config = Config;
+
+            fn apply_config(&self, channel: u8, config: Self::Config) {
+                todo!()
+            }
+        }
+
+
+    }
+
+
 }

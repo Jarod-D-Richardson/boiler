@@ -9,7 +9,7 @@ use cortex_m_rt::entry;
 use cortex_m_semihosting::{hprint, hprintln};
 use stm32f1::stm32f103::{self as pac, interrupt};
 
-use boiler::{hal::hal, prelude::*};
+use boiler::{hal, prelude::*};
 
 // HELPFUL CONSTANTS
 const ARR: u8 = 199;
